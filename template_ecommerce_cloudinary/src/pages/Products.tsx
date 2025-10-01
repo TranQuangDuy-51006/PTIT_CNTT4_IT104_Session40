@@ -10,9 +10,8 @@ import {
   Table,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-
 import axios from "axios";
-import type { Category, Product } from "../utils/types";
+import type { Category } from "../utils/types";
 
 type ProductStatus = "active" | "inactive";
 
@@ -20,7 +19,8 @@ type ProductRow = {
   id: string;
   code: string;
   name: string;
-  category: string;
+  categoryId: string;
+  categoryName?: string;
   price: number;
   image: string;
   status: ProductStatus;
@@ -35,26 +35,43 @@ export default function Products() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [url, setUrl] = useState<string>("")
+  const [url, setUrl] = useState<string>("");
 
-  //ham lay tat ca danh muc 
   const getAllCategories = async () => {
     try {
-      const response = await axios.get(`http://localhost:8080/categories`)
-      setCategories(response.data)
+      const response = await axios.get(`http://localhost:8080/categories`);
+      setCategories(response.data);
     } catch (error) {
       console.log("Error: ", error);
-
     }
-  }
+  };
+
+  const getAllProduct = async () => {
+    try {
+      const res = await axios.get("http://localhost:8080/product");
+      const products = res.data.map((p: any) => {
+        const cate = categories.find((c) => c.id === p.categoryId);
+        return {
+          ...p,
+          categoryName: cate ? cate.name : "Không xác định",
+        };
+      });
+      setRows(products);
+    } catch (error) {
+      console.log("Error: ", error);
+    }
+  };
 
   useEffect(() => {
-    getAllCategories()
-    getAllProduct()
-  }, [])
+    getAllCategories();
+  }, []);
 
+  useEffect(() => {
+    if (categories.length > 0) {
+      getAllProduct();
+    }
+  }, [categories]);
 
-  //ham khi onchange anh gui du lieu len cloudinary
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const image = e.target.files?.[0];
     if (!image) return;
@@ -64,64 +81,54 @@ export default function Products() {
 
     try {
       const response = await axios.post(
-        `https://api.cloudinary.com/v1_1/${import.meta.env.VITE_CLOUD_NAME}/image/upload`,
+        `https://api.cloudinary.com/v1_1/${
+          import.meta.env.VITE_CLOUD_NAME
+        }/image/upload`,
         formData
       );
-
-      console.log("Cloudinary response:", response.data);
       setUrl(response.data.secure_url);
     } catch (error) {
       console.error("Upload error:", error);
     }
   };
 
-
-  //ham gui thong tin tong len tren json server 
-  const addProduct = async (new_Product: Product) => {
+  const addProduct = async (
+    product: Omit<ProductRow, "id" | "code" | "categoryName">
+  ) => {
     try {
-      const response = await axios.post(`http://localhost:8080/product`, new_Product)
-      //  console.log("resposnse", response.data)
-      setRows([...rows, response.data])
+      const response = await axios.post(`http://localhost:8080/product`, {
+        ...product,
+        code: "SP" + Math.floor(Math.random() * 1000000),
+      });
+      const cate = categories.find((c) => c.id === response.data.categoryId);
+      setRows([...rows, { ...response.data, categoryName: cate?.name }]);
     } catch (error) {
       console.log("Error: ", error);
-
     }
+  };
 
-  }
-
-
-  //lay tat ca san pham tren server ve 
-  const getAllProduct = async () => {
-    const res = await axios.get("http://localhost:8080/product")
-    setRows(res.data)
-  }
-
-  //xoa
-  const handleDelete = async (id: string | number) => {
+  const handleDelete = async (id: string) => {
     try {
-      await axios.delete(`http://localhost:8080/product/${id}`)
-      return id
+      await axios.delete(`http://localhost:8080/product/${id}`);
+      setRows((prev) => prev.filter((r) => r.id !== id));
     } catch (error) {
       console.log("Error: ", error);
-
     }
-  }
+  };
 
   const handleEdit = async (product: ProductRow) => {
     try {
-      const res = await axios.put(`http://localhost:8080/product/${product.id}`, {
-        name: product.name,
-        category: product.category,
-        price: product.price,
-        image: product.image,
-        status: product.status
-      })
-      return res.data
+      const res = await axios.put(
+        `http://localhost:8080/product/${product.id}`,
+        product
+      );
+      const cate = categories.find((c) => c.id === res.data.categoryId);
+      return { ...res.data, categoryName: cate?.name };
     } catch (error) {
       console.log("Error: ", error);
-
     }
-  }
+  };
+
   const filtered = useMemo(() => {
     return rows
       .filter((r) =>
@@ -140,7 +147,12 @@ export default function Products() {
   const columns: ColumnsType<ProductRow> = [
     { title: "Mã", dataIndex: "code", key: "code", width: 120 },
     { title: "Tên", dataIndex: "name", key: "name" },
-    { title: "Danh mục", dataIndex: "category", key: "category", width: 160 },
+    {
+      title: "Danh mục",
+      dataIndex: "categoryName",
+      key: "categoryName",
+      width: 160,
+    },
     {
       title: "Giá",
       dataIndex: "price",
@@ -171,7 +183,7 @@ export default function Products() {
           <Button size="small" type="primary" onClick={() => onEdit(record)}>
             Sửa
           </Button>
-          <Button size="small" danger onClick={() => onDelete(record.id)}>
+          <Button size="small" danger onClick={() => handleDelete(record.id)}>
             Xóa
           </Button>
         </div>
@@ -185,18 +197,12 @@ export default function Products() {
   }
 
   function onEdit(row: ProductRow) {
-    // handleEdit(row)
     setEditing(row);
     setOpen(true);
   }
 
-  function onDelete(id: string) {
-    handleDelete(id)
-    setRows((prev) => prev.filter((r) => r.id !== id));
-  }
-
   interface ProductFormValues {
-    code: string;
+    code?: string;
     name: string;
     category: string;
     price: number | string;
@@ -206,28 +212,29 @@ export default function Products() {
 
   function onSubmit(values: ProductFormValues) {
     const next: ProductRow = {
-      id: editing?.id || String(Date.now()),
-      code: editing?.code || "SP" + Date.now(),
+      id: editing?.id || "",
+      code: editing?.code || "",
       name: values.name,
-      category: values.category,
+      categoryId: values.category,
       price: Number(values.price) || 0,
       image: url || editing?.image || "",
       status: values.status,
     };
 
     if (editing) {
-      // cập nhật
       handleEdit(next).then((updated) => {
-        setRows((prev) => prev.map(r => r.id === next.id ? next : r));
+        if (updated) {
+          setRows((prev) =>
+            prev.map((r) => (r.id === updated.id ? updated : r))
+          );
+        }
       });
     } else {
-      // tạo mới
       addProduct(next);
     }
     setOpen(false);
-    setUrl(""); // reset url sau mỗi lần submit
+    setUrl("");
   }
-
 
   return (
     <div className="space-y-4">
@@ -246,7 +253,6 @@ export default function Products() {
           value={statusFilter || undefined}
           onChange={(v) => setStatusFilter((v as ProductStatus) || "")}
           options={[
-            { value: "all", label: "Tất cả" },
             { value: "active", label: "Hoạt động" },
             { value: "inactive", label: "Ngừng hoạt động" },
           ]}
@@ -285,15 +291,15 @@ export default function Products() {
         <Form
           layout="vertical"
           onFinish={onSubmit}
-          initialValues={editing ?? { status: "active" }}
+          initialValues={
+            editing
+              ? {
+                  ...editing,
+                  category: editing.categoryId,
+                }
+              : { status: "active" }
+          }
         >
-          {/* <Form.Item
-            name="code"
-            label="Mã"
-            rules={[{ required: true, message: "Nhập mã" }]}
-          >
-            <Input />
-          </Form.Item> */}
           <Form.Item
             name="name"
             label="Tên"
@@ -307,16 +313,11 @@ export default function Products() {
             rules={[{ required: true, message: "Chọn danh mục" }]}
           >
             <Select
-              options={
-                categories.map((c) => {
-                  return {
-                    value: c.id,
-                    label: c.name
-                  }
-                }
-                )
-              }
-              placeholder="Nhập tên danh mục"
+              options={categories.map((c) => ({
+                value: c.id,
+                label: c.name,
+              }))}
+              placeholder="Chọn danh mục"
             />
           </Form.Item>
           <Form.Item
@@ -326,8 +327,8 @@ export default function Products() {
           >
             <Input type="number" min={0} />
           </Form.Item>
-          <Form.Item label="Ảnh (URL)">
-            <Input onChange={handleChange} type="file" placeholder="Dán URL ảnh" />
+          <Form.Item label="Ảnh (Upload)">
+            <Input onChange={handleChange} type="file" />
             {url && (
               <div style={{ marginTop: 8 }}>
                 <Image src={url} width={80} />

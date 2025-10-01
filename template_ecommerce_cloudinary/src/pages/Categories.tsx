@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Form, Input, Modal, Pagination, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { v4 as uuidv4 } from "uuid";
+import axios from "axios";
 
 type CategoryStatus = "active" | "inactive";
 
-type CategoryRow = {
+export type CategoryRow = {
   id: string;
   name: string;
   description: string;
@@ -21,6 +21,52 @@ export default function Categories() {
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CategoryRow | null>(null);
+
+  const getAllCategories = async () => {
+    try {
+      const res = await axios.get("http://localhost:8080/categories");
+      setRows(res.data);
+    } catch (error) {
+      console.error("Lỗi khi lấy danh mục:", error);
+    }
+  };
+
+  useEffect(() => {
+    getAllCategories();
+  }, []);
+
+  const addCategory = async (category: Omit<CategoryRow, "id">) => {
+    try {
+      const res = await axios.post(
+        "http://localhost:8080/categories",
+        category
+      );
+      setRows((prev) => [...prev, res.data]);
+    } catch (error) {
+      console.error("Lỗi khi thêm danh mục:", error);
+    }
+  };
+
+  const editCategory = async (category: CategoryRow) => {
+    try {
+      const res = await axios.put(
+        `http://localhost:8080/categories/${category.id}`,
+        category
+      );
+      setRows((prev) => prev.map((r) => (r.id === category.id ? res.data : r)));
+    } catch (error) {
+      console.error("Lỗi khi sửa danh mục:", error);
+    }
+  };
+
+  const deleteCategory = async (id: string) => {
+    try {
+      await axios.delete(`http://localhost:8080/categories/${id}`);
+      setRows((prev) => prev.filter((r) => r.id !== id));
+    } catch (error) {
+      console.error("Lỗi khi xóa danh mục:", error);
+    }
+  };
 
   const filtered = useMemo(() => {
     return rows
@@ -73,7 +119,7 @@ export default function Categories() {
   }
 
   function onDelete(id: string) {
-    setRows((prev) => prev.filter((r) => r.id !== id));
+    deleteCategory(id);
   }
 
   interface CategoryFormValues {
@@ -83,16 +129,22 @@ export default function Categories() {
   }
 
   function onSubmit(values: CategoryFormValues) {
-    const next: CategoryRow = {
-      id: editing?.id ?? uuidv4(),
-      name: values.name,
-      description: values.description || "",
-      status: values.status,
-    };
-    setRows((prev) => {
-      if (editing) return prev.map((r) => (r.id === editing.id ? next : r));
-      return [...prev, next];
-    });
+    if (editing) {
+      const updated: CategoryRow = {
+        ...editing,
+        name: values.name,
+        description: values.description || "",
+        status: values.status,
+      };
+      editCategory(updated);
+    } else {
+      const newCategory: Omit<CategoryRow, "id"> = {
+        name: values.name,
+        description: values.description || "",
+        status: values.status,
+      };
+      addCategory(newCategory);
+    }
     setOpen(false);
   }
 
@@ -113,7 +165,6 @@ export default function Categories() {
           value={statusFilter || undefined}
           onChange={(v) => setStatusFilter((v as CategoryStatus) || "")}
           options={[
-            { value: "all", label: "Tất cả" },
             { value: "active", label: "Hoạt động" },
             { value: "inactive", label: "Ngừng" },
           ]}
@@ -174,6 +225,7 @@ export default function Categories() {
               ]}
             />
           </Form.Item>
+
           <Form.Item name="description" label="Mô tả">
             <Input.TextArea rows={3} />
           </Form.Item>
